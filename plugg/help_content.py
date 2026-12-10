@@ -30,6 +30,15 @@ FAQ = (
          "Or press Choose file… (Ctrl+O). Keep any .bin "
          "files beside the .exe. If the vendor's own app opens, install your products there and close it: "
          "Plugg then checks for new plug-ins. Point your DAW at ~/.vst3/plugg and rescan."),
+        ("How do I uninstall a plug-in?",
+         "Open the environment's cogwheel and choose Uninstall plug-ins…. For iLok products, use the "
+         "iLok environment's cogwheel. Choose the installed product and confirm Uninstall. Hidden "
+         "plug-ins and expired trials are included. Plugg uses the registered uninstaller, so the "
+         "original download is usually unnecessary. MSI products are removed without their setup "
+         "wizard; other vendors may open their own uninstaller. A suite can remove several plug-ins. "
+         "Close your DAW first. Deactivate in the vendor or iLok manager if you want to release a "
+         "licence. The progress window has Cancel and Open log folder. If a product is missing from "
+         "the list, use its vendor manager or rerun its saved installer in the same environment."),
         ("What do the coloured dots mean?",
          "Green: that vendor's plug-ins are in your DAW. Amber: something is waiting for you, and the button "
          "on the same row does it, such as Activate in iLok or Check again. Blue: the vendor's app is "

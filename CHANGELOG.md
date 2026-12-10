@@ -2,6 +2,10 @@
 
 Each release's full notes are in [packaging/release-notes](packaging/release-notes/) and on the [releases page](https://github.com/oikoaudio/plugg/releases). The [ROADMAP](ROADMAP.md) lists what works, what comes next and what this project does not claim.
 
+## 0.3.1
+
+- The environment cogwheel offers **Uninstall plug-ins…**, including hidden plug-ins and expired trials. It uses the product's registered uninstaller in the existing environment. MSI products use Plugg's confirmation and progress window, with cancellation and logs, instead of the vendor's setup wizard. Removed plug-ins leave the library without probing other products for activation.
+
 ## 0.3.0
 
 - New libraries use the `plugg-2` runtime. Plugg downloads and assembles it during setup, so Kontakt 8 and `plugg ilok create` need no runtime commands. If the download fails, setup stops with an error. Existing libraries keep what they have.

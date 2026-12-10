@@ -7,8 +7,11 @@ BROADWAY_DISPLAY=:8 after starting gtk4-broadwayd :8.
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -96,6 +99,64 @@ with tempfile.TemporaryDirectory(prefix='plugg-ui-') as temporary:
                 assert any(isinstance(w, Gtk.Label) and w.get_text() == 'Plugg has no helpdesk'
                            for w in descendants(help_window))
                 help_window.close()
+
+                # Product removal is available even for a hidden/unactivated
+                # plug-in, and names the installed package before confirmation.
+                from plugg import uninstall
+                product = {'id': 'fixture-product', 'name': 'Archetype Plini X',
+                           'publisher': 'Neural DSP', 'version': '1.0.2', 'quiet': True}
+                with patch.object(uninstall, 'environment', return_value=(root, jobs)), \
+                        patch.object(uninstall, 'products', return_value=[product]):
+                    removal = self.uninstall_products({'id': 'direct', 'path': str(root)})
+                assert removal.measure(Gtk.Orientation.HORIZONTAL, -1)[0] <= 600
+                assert any(isinstance(w, Gtk.Label) and w.get_text() == 'Archetype Plini X'
+                           for w in descendants(removal))
+                action = next(w for w in descendants(removal)
+                              if isinstance(w, Gtk.Button) and w.get_label() == 'Uninstall…')
+                with patch.object(self, 'confirm_uninstall') as confirm:
+                    action.emit('clicked')
+                    assert confirm.call_args.args[1] == product
+                removal.close()
+                class WaitingUninstaller:
+                    returncode = 1
+                    interrupted = False
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *_):
+                        pass
+
+                    def communicate(self, timeout):
+                        if self.interrupted:
+                            return '', 'Removal may be incomplete.'
+                        time.sleep(0.01)
+                        raise subprocess.TimeoutExpired('fixture', timeout)
+
+                    def send_signal(self, value):
+                        assert value == signal.SIGINT
+                        self.interrupted = True
+                process = WaitingUninstaller()
+                callbacks = []
+                with patch('plugg.gui.subprocess.Popen', return_value=process), \
+                        patch('plugg.gui.GLib.idle_add', side_effect=lambda fn, *args: callbacks.append((fn, args))), \
+                        patch.object(self, 'message') as message:
+                    self.run_uninstall({'id': 'direct', 'path': str(root)}, product)
+                    windows = Gtk.Window.get_toplevels()
+                    progress = next(windows.get_item(i) for i in range(windows.get_n_items())
+                                    if windows.get_item(i).get_title() == 'Uninstalling Archetype Plini X')
+                    cancel = next(w for w in descendants(progress)
+                                  if isinstance(w, Gtk.Button) and w.get_label() == 'Cancel')
+                    cancel.emit('clicked')
+                    deadline = time.monotonic() + 5
+                    while self.pending and time.monotonic() < deadline:
+                        while callbacks:
+                            fn, args = callbacks.pop(0)
+                            fn(*args)
+                        time.sleep(0.01)
+                    assert process.interrupted, 'Cancel must signal the uninstall worker'
+                    assert not self.pending, 'cancelled removal must stop showing busy'
+                    assert message.called and 'incomplete' in message.call_args.args[1]
 
                 # A bug report goes nowhere until it has the answers that make
                 # it useful and the person has looked at the known fixes.

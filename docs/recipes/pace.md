@@ -44,6 +44,12 @@ Activation prompts don't pile up. After an install, Plugg loads only the plug-in
 
 When you're ready, run `plugg ilok open` or press **Open iLok** on the card. Activate in iLok License Manager and close it. Plugg then loads every waiting plug-in and publishes the ones that now work. UA Connect and Softube Central have their own cards under the vendor's name, marked as living in the shared iLok environment. `ilok open ua-connect` and `ilok open softube` open them from the command line.
 
+## Removing a product
+
+Open the iLok environment's cogwheel and choose **Uninstall plug-ins…**. Select the installed package and confirm removal. This includes plug-ins you have hidden from the DAW and trials you never activated. Plugg uses the registered uninstaller in that environment, so it usually needs no original installer. MSI packages are removed through Plugg's confirmation and progress window; other packages use the vendor's registered quiet command when available, or open the vendor's uninstaller. A package may contain several plug-ins. Shared PACE and Microsoft support components are excluded from this chooser.
+
+Close your DAW and vendor windows before removal. Uninstalling does not deactivate a licence; release its activation in iLok first if needed. Cancellation can leave a partial removal, so Plugg checks the installation record before reporting success. The progress window links to the environment folder containing `uninstall.log` and, for MSI packages, `uninstall-msi.log`. The CLI lists the same products with `plugg uninstall --environment <id>` and removes one with `plugg uninstall --environment <id> --product <product-id>`.
+
 ## Keeping the activations
 
 iLok ties an activation to what it sees as the machine. Anything that changes the environment's identity, such as a new runtime, a new prefix or a restored copy, can make it look like another computer. Before any of that, deactivate in iLok License Manager. See [licensing safety](../licensing-safety.md). Record what the environment holds with `plugg licensing protect`, and Plugg refuses identity-changing operations until you record a deactivation.

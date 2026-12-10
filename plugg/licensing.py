@@ -87,7 +87,7 @@ READ_ONLY = frozenset({'status', 'verify', 'scan', 'publish', 'launch', 'open_he
 #: with the environment, because that means something changed unnoticed.
 IN_PLACE = frozenset({'configure_graphics', 'install_component', 'install_dependency',
                       'install_helper', 'install_vc_runtime', 'import_module',
-                      'prepare_archive_tools', 'update_launcher'})
+                      'prepare_archive_tools', 'update_launcher', 'uninstall_product'})
 #: Operations that create, replace, relocate or discard machine identity.
 IDENTITY_CHANGING = frozenset({'create_prefix', 'recreate_prefix', 'reset_prefix',
                                'remove_environment', 'move_environment', 'replace_runtime',
