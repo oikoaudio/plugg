@@ -507,9 +507,10 @@ def retire_uninstalled(store, job_id):
     prefix = store.prefix(job_id)
     if not prefix.is_dir():
         return []
+    env_id = store.job(job_id)['env_id']
     gone = []
     for plugin in store.plugins():
-        if plugin['env_id'] != job_id or plugin['status'] == 'removed':
+        if plugin['env_id'] != env_id or plugin['status'] == 'removed':
             continue
         module = Path(plugin['module'])
         if module.exists():
@@ -832,22 +833,31 @@ def _words(text):
 def uninstall_entries(directory):
     """What installers registered under Windows' Uninstall key, as dictionaries of its values."""
     from . import licensing
-    registry = Path(directory) / 'prefix' / 'system.reg'
-    if not registry.is_file() or registry.stat().st_size > licensing.MAX_REGISTRY_BYTES:
-        return []
     entries, current = [], None
-    wanted = {'displayname', 'displayicon', 'installlocation', 'installsource'}
-    with registry.open('r', encoding='utf-8', errors='replace') as stream:
-        for line in stream:
-            if line.startswith('['):
-                section = line[1:line.find(']')].replace('\\\\', '\\').casefold()
-                current = {} if '\\currentversion\\uninstall\\' in section else None
-                if current is not None:
-                    entries.append(current)
-                continue
-            match = licensing.VALUE.match(line.rstrip('\n')) if current is not None else None
-            if match and licensing._unescape(match.group(1)).casefold() in wanted:
-                current[licensing._unescape(match.group(1)).casefold()] = licensing._normalize(match.group(2))
+    wanted = {'displayname', 'displayicon', 'installlocation', 'installsource', 'displayversion',
+              'publisher', 'uninstallstring', 'quietuninstallstring', 'windowsinstaller',
+              'systemcomponent', 'parentkeyname', 'noremove'}
+    for hive in ('system.reg', 'user.reg'):
+        registry = Path(directory) / 'prefix' / hive
+        if not registry.is_file() or registry.stat().st_size > licensing.MAX_REGISTRY_BYTES:
+            continue
+        with registry.open('r', encoding='utf-8', errors='replace') as stream:
+            for line in stream:
+                if line.startswith('['):
+                    section = line[1:line.find(']')].replace('\\\\', '\\').casefold()
+                    marker = '\\currentversion\\uninstall\\'
+                    key = section.split(marker, 1)[-1]
+                    current = {'key': key, 'hive': hive} if marker in section and '\\' not in key else None
+                    if current is not None:
+                        entries.append(current)
+                    continue
+                match = licensing.VALUE.match(line.rstrip('\n')) if current is not None else None
+                if match and licensing._unescape(match.group(1)).casefold() in wanted:
+                    value = match.group(2)
+                    # Wine writes REG_EXPAND_SZ this way, notably MSI commands.
+                    if value.startswith('str(2):'):
+                        value = value[7:]
+                    current[licensing._unescape(match.group(1)).casefold()] = licensing._normalize(value)
     return entries
 
 

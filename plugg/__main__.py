@@ -90,6 +90,9 @@ def main():
                         help='Retire every plug-in published from this environment')
     unpublish = commands.add_parser('unpublish', help='Take one plug-in in one format out of your DAW, and keep it out')
     unpublish.add_argument('--plugin', required=True, help='Managed plug-in id, as shown by list')
+    uninstall = commands.add_parser('uninstall', help='List or remove installed products in an existing environment')
+    uninstall.add_argument('--environment', required=True, help='Environment ID')
+    uninstall.add_argument('--product', help='Product ID from the listing; omit to list products')
     republish = commands.add_parser('republish', help='Put back a plug-in you took out with unpublish')
     republish.add_argument('--plugin', required=True, help='Managed plug-in id, as shown by list')
     environment_command = commands.add_parser('environment', help='Name an environment (its folder and ID stay the same)')
@@ -421,6 +424,12 @@ def main():
             result = (forget_plugin(store, args.plugin) if args.plugin
                       else forget_environment(store, args.env_id))
             print(json.dumps(result, indent=2))
+        elif args.command == 'uninstall':
+            from . import uninstall
+            directory, _ = uninstall.environment(store, args.environment)
+            result = (uninstall.remove(store, args.environment, args.product) if args.product
+                      else uninstall.products(directory))
+            print(json.dumps(result, indent=2))
         elif args.command == 'unpublish':
             from .core import keep_out
             result = keep_out(store, args.plugin)
@@ -518,6 +527,9 @@ def main():
         elif args.command == "cancel":
             store.cancel(args.job)
         return 0
+    except KeyboardInterrupt:
+        print('Plugg: Operation cancelled before it completed.', file=sys.stderr)
+        return 130
     except (HostError, OSError, ValueError, RuntimeError) as exc:
         print(f"Plugg: {exc}", file=sys.stderr)
         return 1

@@ -1406,6 +1406,154 @@ class Manager(Gtk.Application):
             self.refresh()
         return False
 
+    def uninstall_products(self, record):
+        from . import uninstall
+        try:
+            directory, _ = uninstall.environment(self.store, record['id'])
+            products = uninstall.products(directory)
+        except Exception as exc:
+            self.message('Could not list installed products', str(exc))
+            return
+        dialog = Gtk.Window(title='Uninstall plug-ins', transient_for=self.window, modal=True)
+        dialog.set_default_size(600, 440)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for side in ('top', 'bottom', 'start', 'end'):
+            getattr(body, 'set_margin_' + side)(20)
+        body.append(label('Uninstall plug-ins', 'section-title'))
+        body.append(label('Choose the installed product to remove. A suite may contain several plug-ins.',
+                          'muted', True))
+        search = Gtk.SearchEntry(placeholder_text='Find a product')
+        body.append(search)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        scroll.set_child(rows)
+        body.append(scroll)
+        visible = []
+        for product in products:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            description = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
+            description.append(label(product['name'], None, True))
+            description.append(label(' · '.join(x for x in (product['publisher'], product['version']) if x),
+                                     'muted', True))
+            row.append(description)
+            action = Gtk.Button(label='Uninstall…', valign=Gtk.Align.CENTER)
+            action.connect('clicked', lambda _, p=product: self.confirm_uninstall(record, p, dialog))
+            row.append(action)
+            rows.append(row)
+            visible.append((row, (product['name'] + ' ' + product['publisher']).casefold()))
+        empty = label('No matching products.', 'muted', True)
+        rows.append(empty)
+
+        def filter_rows(*_):
+            query = search.get_text().strip().casefold()
+            for row, words in visible:
+                row.set_visible(query in words)
+            empty.set_visible(bool(products) and not any(row.get_visible() for row, _ in visible))
+        search.connect('search-changed', filter_rows)
+        filter_rows()
+        body.append(label('If a product is missing, open its vendor manager or rerun its saved installer '
+                          'in this environment and choose Remove.', 'muted', True))
+        if not products:
+            rows.append(label('No supported product uninstallers were found.', 'muted', True))
+        close = Gtk.Button(label='Close', halign=Gtk.Align.END)
+        close.connect('clicked', lambda *_: dialog.close())
+        body.append(close)
+        dialog.set_child(body)
+        dialog.present()
+        return dialog
+
+    def confirm_uninstall(self, record, product, parent):
+        detail = ('This removes the installed product and its plug-in formats. Close your DAW and '
+                  'vendor windows first. Uninstalling does not deactivate a licence; use the vendor '
+                  'or iLok manager first if you want to release its activation.')
+        if not product['quiet']:
+            detail += '\n\nThe vendor’s uninstaller will open. Complete the removal there.'
+        confirmation = Gtk.AlertDialog(message='Uninstall ' + product['name'] + '?', detail=detail,
+                                       buttons=['Cancel', 'Uninstall'], cancel_button=0, default_button=0)
+
+        def chosen(source, result):
+            try:
+                if source.choose_finish(result) != 1:
+                    return
+            except GLib.Error:
+                return
+            parent.close()
+            self.run_uninstall(record, product)
+        confirmation.choose(parent, None, chosen)
+
+    def run_uninstall(self, record, product):
+        import threading
+        import signal
+        from . import core
+        key = 'uninstall:' + record['id']
+        if key in self.pending:
+            return
+        self.pending[key] = 'uninstall:' + product['name']
+        self.refresh()
+        cancelled = threading.Event()
+        progress = Gtk.Window(title='Uninstalling ' + product['name'], transient_for=self.window, modal=True)
+        progress.set_default_size(520, 200)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for side in ('top', 'bottom', 'start', 'end'):
+            getattr(body, 'set_margin_' + side)(20)
+        body.append(label('Uninstalling ' + product['name'], 'section-title', True))
+        spinner = Gtk.Spinner(spinning=True, halign=Gtk.Align.START)
+        body.append(spinner)
+        status = label('Removing the installed product…' if product['quiet'] else
+                       'Complete the removal in the vendor’s uninstaller.', 'muted', True)
+        body.append(status)
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        logs = Gtk.Button(label='Open log folder')
+        logs.connect('clicked', lambda *_: self.show_path(record['path']))
+        controls.append(logs)
+        cancel = Gtk.Button(label='Cancel')
+
+        def stop(*_):
+            cancelled.set()
+            cancel.set_sensitive(False)
+            status.set_text('Stopping the uninstaller… Removal may be incomplete.')
+        cancel.connect('clicked', stop)
+        controls.append(cancel)
+        body.append(controls)
+        progress.set_child(body)
+        progress.connect('close-request', lambda *_: (stop(), True)[1])
+        progress.present()
+
+        def finished(title, message):
+            progress.destroy()
+            self.intake_finished(key)
+            self.message(title, message)
+            return False
+
+        def task():
+            try:
+                command = core.plugg_command('--data', self.store.root, 'uninstall',
+                                             '--environment', record['id'], '--product', product['id'])
+                with subprocess.Popen(command, cwd=self.store.root, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True, start_new_session=True) as process:
+                    signalled = False
+                    while True:
+                        try:
+                            output, error = process.communicate(timeout=0.25)
+                            break
+                        except subprocess.TimeoutExpired:
+                            if cancelled.is_set() and not signalled:
+                                try:
+                                    process.send_signal(signal.SIGINT)
+                                except ProcessLookupError:
+                                    pass
+                                signalled = True
+                    code = process.returncode
+                if code:
+                    GLib.idle_add(finished, 'Could not finish uninstalling ' + product['name'],
+                                  (error or output).strip() or 'The uninstaller stopped unexpectedly.')
+                else:
+                    GLib.idle_add(finished, product['name'] + ' was uninstalled',
+                                  'The library has been updated. Your DAW may need a plug-in rescan.')
+            except Exception as exc:
+                GLib.idle_add(finished, 'Could not uninstall ' + product['name'], str(exc))
+        threading.Thread(target=task, daemon=False).start()
+
     def delete_environment(self, record):
         """Ask for the words, and say plainly what will not survive.
 
@@ -2056,7 +2204,10 @@ class Manager(Gtk.Application):
             self.clear(self.activity)
             working = 0
             for name in arriving:
-                if name.startswith('join:'):
+                if name.startswith('uninstall:'):
+                    self.activity.append(self.busy_row('Uninstalling ' + name[10:],
+                                                       'Removing the product from its environment.'))
+                elif name.startswith('join:'):
                     self.activity.append(self.busy_row('Adding ' + name[5:], 'Joining the iLok environment. This takes a few minutes.'))
                 else:
                     self.activity.append(self.busy_row('Adding ' + name, 'Copying the file into your library…'))

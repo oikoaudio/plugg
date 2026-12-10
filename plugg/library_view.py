@@ -833,7 +833,7 @@ class LibraryView:
         if row['owner']:
             menu = self.settings(record, row.get('helpers') or [])
             speak(menu, 'Settings for ' + row['title'],
-                  'Show folder, rename, troubleshoot, licence handling and delete')
+                  'Show folder, rename, uninstall plug-ins, troubleshoot, licence handling and delete')
             head.append(menu)
         else:
             slot = Gtk.Box()
@@ -969,6 +969,9 @@ class LibraryView:
             entry.get_child().set_xalign(0.0)
             box.append(entry)
         item('Show folder', lambda: self.host.show_path(record['path']))
+        if not record.get('dangling') and (Path(record['path']) / 'launch-full-proton').is_file():
+            item('Uninstall plug-ins…', lambda: self.host.uninstall_products(record),
+                 tooltip='Choose an installed product to remove through its uninstaller')
         item('Rename…', lambda: self.host.rename_environment(record))
         item('Troubleshoot…', lambda: self.host.troubleshoot(record),
              tooltip='Reusable fixes for plug-ins that load badly, draw wrongly or crash')
